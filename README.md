@@ -1,4 +1,4 @@
-# Editor Independente — base Android (0.1.0)
+# Verse Studio — base Android (0.1.0)
 
 Projeto novo e independente, criado sem copiar código, recursos, nomes internos ou arquivos de outros aplicativos. O app usa somente APIs nativas do Android para selecionar mídias.
 

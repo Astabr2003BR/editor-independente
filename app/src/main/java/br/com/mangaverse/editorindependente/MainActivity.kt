@@ -34,7 +34,7 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(12))
         }
         val title = TextView(this).apply {
-            text = "Editor Independente"
+            text = getString(br.com.mangaverse.editorindependente.R.string.app_name)
             textSize = 22f
             setPadding(0, 0, 0, dp(8))
         }
