@@ -5,21 +5,32 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TimelineExportPlanTest {
-    private fun clip(name: String, mime: String = "video/mp4") = TimelineClip("content://media/$name", name, mime)
+    private fun clip(name: String, mime: String) = TimelineClip("content://media/$name", name, mime)
 
     @Test fun requiresAtLeastOneClip() {
-        assertEquals("Adicione ao menos um vídeo à timeline antes de exportar.", TimelineExportPlan.selectionError(emptyList()))
+        assertEquals("Adicione vídeos, imagens ou áudio à timeline antes de exportar.", TimelineExportPlan.selectionError(emptyList()))
     }
 
-    @Test fun rejectsImagesAndMixedTimelines() {
-        val image = clip("cover.jpg", "image/jpeg")
-        assertEquals("A exportação sequencial aceita apenas vídeos; remova imagens ou outros itens da timeline.",
-            TimelineExportPlan.selectionError(listOf(clip("a.mp4"), image)))
+    @Test fun acceptsMixedVideoImageAndAudioInInputOrder() {
+        val sequence = listOf(
+            clip("first.webm", "video/webm"),
+            clip("still.jpg", "image/jpeg"),
+            clip("song.m4a", "audio/mp4")
+        )
+        assertNull(TimelineExportPlan.selectionError(sequence))
+        assertEquals(listOf(TimelineMediaKind.VIDEO, TimelineMediaKind.IMAGE, TimelineMediaKind.AUDIO), sequence.map { TimelineExportPlan.kindOf(it) })
     }
 
-    @Test fun acceptsVideosByMimeOrKnownExtension() {
-        assertNull(TimelineExportPlan.selectionError(listOf(clip("a.mp4"), clip("b", "video/quicktime"))))
-        assertEquals("A exportação sequencial aceita apenas vídeos; remova imagens ou outros itens da timeline.",
+    @Test fun acceptsImageOnlyButRequiresVisualOutput() {
+        assertNull(TimelineExportPlan.selectionError(listOf(clip("cover.png", "image/png"))))
+        assertEquals("Inclua ao menos um vídeo ou uma imagem; áudio sozinho não gera imagem no MP4.",
+            TimelineExportPlan.selectionError(listOf(clip("music.mp3", "audio/mpeg"))))
+    }
+
+    @Test fun rejectsUnknownTypesAndRecognizesCommonExtensions() {
+        assertEquals("Tipo de mídia não reconhecido; use vídeo, imagem ou áudio compatível com o Android.",
             TimelineExportPlan.selectionError(listOf(clip("mystery.bin", "application/octet-stream"))))
+        assertEquals(TimelineMediaKind.VIDEO, TimelineExportPlan.kindOf(clip("take.mov", "application/octet-stream")))
+        assertEquals(TimelineMediaKind.AUDIO, TimelineExportPlan.kindOf(clip("voice.wav", "application/octet-stream")))
     }
 }
