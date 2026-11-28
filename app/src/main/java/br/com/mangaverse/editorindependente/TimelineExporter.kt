@@ -193,7 +193,7 @@ internal object TimelineExporter {
             MediaFormat.KEY_FRAME_RATE, MediaFormat.KEY_PROFILE, MediaFormat.KEY_LEVEL,
             MediaFormat.KEY_SAMPLE_RATE, MediaFormat.KEY_CHANNEL_COUNT, MediaFormat.KEY_PCM_ENCODING)
         val values = keys.filter { format.containsKey(it) }.map { key -> "$key=${runCatching { format.getString(key) }.getOrNull() ?: runCatching { format.getInteger(key).toString() }.getOrNull()}" }.toMutableList()
-        listOf(MediaFormat.KEY_CSD_0, MediaFormat.KEY_CSD_1, MediaFormat.KEY_CSD_2).forEach { key ->
+        listOf("csd-0", "csd-1", "csd-2").forEach { key ->
             if (format.containsKey(key)) {
                 val bytes = runCatching { format.getByteBuffer(key)?.duplicate()?.let { b -> ByteArray(b.remaining()).also { b.get(it) } } }.getOrNull()
                 values.add("$key=${bytes?.joinToString("") { "%02x".format(it) } ?: "missing"}")
