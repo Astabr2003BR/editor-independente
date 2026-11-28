@@ -33,85 +33,149 @@ class MainActivity : Activity() {
     private lateinit var trimStartLabel: TextView
     private lateinit var trimEndLabel: TextView
     private lateinit var trimButton: Button
+    private lateinit var mediaCountLabel: TextView
+    private lateinit var trimUnavailableHint: TextView
     private var selectedVideoIndex = -1
+    private var currentMediaIndex = -1
     private var videoDurationMs = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = VerseUiKit.background
+        window.navigationBarColor = VerseUiKit.background
+        window.decorView.systemUiVisibility = 0
 
+        val scroll = ScrollView(this).apply {
+            fillViewport = true
+            clipToPadding = false
+            setBackgroundColor(VerseUiKit.background)
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setPadding(dp(18), dp(12), dp(18), dp(22))
         }
-        val title = TextView(this).apply {
-            text = getString(br.com.mangaverse.editorindependente.R.string.app_name)
-            textSize = 22f
-            setPadding(0, 0, 0, dp(8))
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        status = TextView(this).apply {
-            text = "Importe imagens ou vídeos para começar."
-            textSize = 15f
-            setPadding(0, 0, 0, dp(8))
+        val mark = VerseUiKit.text(this, "VS", 14f, VerseUiKit.darkInk, true).apply {
+            gravity = Gravity.CENTER
+            background = VerseUiKit.rounded(VerseUiKit.accent, dp(14))
         }
+        header.addView(mark, LinearLayout.LayoutParams(dp(44), dp(44)))
+        val brand = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), 0, 0, 0)
+        }
+        brand.addView(VerseUiKit.text(this, "Verse Studio", 21f, VerseUiKit.textPrimary, true))
+        brand.addView(VerseUiKit.text(this, "EDIÇÃO LOCAL · INDEPENDENTE", 10f, VerseUiKit.textMuted, true))
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         val importButton = Button(this).apply {
-            text = "Importar imagens e vídeos"
+            text = "+  Importar"
+            VerseUiKit.actionButton(this, primary = true)
             setOnClickListener { openMediaPicker() }
         }
-        previewLabel = TextView(this).apply {
-            text = "Pré-visualização"
+        header.addView(importButton)
+        root.addView(header)
+
+        val statusCard = VerseUiKit.card(this, 12).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val statusDot = VerseUiKit.text(this, "●", 12f, VerseUiKit.accent, true)
+        statusCard.addView(statusDot, LinearLayout.LayoutParams(dp(20), -2))
+        status = VerseUiKit.text(this, "Importe imagens ou vídeos para começar.", 13f, VerseUiKit.textMuted)
+        statusCard.addView(status, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(statusCard, marginParams(top = 14, bottom = 14))
+
+        val previewCard = VerseUiKit.card(this, 12)
+        val previewHeading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        previewHeading.addView(VerseUiKit.text(this, "PRÉVIA", 12f, VerseUiKit.textPrimary, true), LinearLayout.LayoutParams(0, -2, 1f))
+        previewHeading.addView(VerseUiKit.text(this, "LOCAL", 10f, VerseUiKit.accent, true))
+        previewCard.addView(previewHeading)
+        previewCard.addView(VerseUiKit.space(this, 10))
+
+        previewLabel = VerseUiKit.text(this, "Sua prévia aparece aqui", 14f, VerseUiKit.textMuted).apply {
             gravity = Gravity.CENTER
-            textSize = 16f
         }
         imagePreview = ImageView(this).apply {
-            adjustViewBounds = true
+            adjustViewBounds = false
             scaleType = ImageView.ScaleType.FIT_CENTER
             visibility = View.GONE
         }
         videoPreview = VideoView(this).apply { visibility = View.GONE }
         val preview = FrameLayout(this).apply {
-            setBackgroundColor(0xFFF1F3F5.toInt())
+            background = VerseUiKit.rounded(0xFF06080C.toInt(), dp(14), VerseUiKit.border, dp(1))
             addView(previewLabel, FrameLayout.LayoutParams(-1, -1))
             addView(imagePreview, FrameLayout.LayoutParams(-1, -1))
             addView(videoPreview, FrameLayout.LayoutParams(-1, -1))
         }
+        previewCard.addView(preview, LinearLayout.LayoutParams(-1, dp(228)))
+        previewCard.addView(VerseUiKit.space(this, 9))
+        previewCard.addView(VerseUiKit.text(this, "Ao salvar, use outro nome para proteger o original.", 11f, VerseUiKit.textMuted))
+        root.addView(previewCard, LinearLayout.LayoutParams(-1, -2))
 
-        trimStartLabel = TextView(this)
-        trimEndLabel = TextView(this)
-        trimStart = SeekBar(this).apply { max = SEEK_RANGE }
-        trimEnd = SeekBar(this).apply { max = SEEK_RANGE; progress = SEEK_RANGE }
+        trimStartLabel = VerseUiKit.text(this, "Início: 00:00.000", 12f, VerseUiKit.textPrimary, true)
+        trimEndLabel = VerseUiKit.text(this, "Fim: 00:00.000", 12f, VerseUiKit.textPrimary, true)
+        trimStart = SeekBar(this).apply { max = SEEK_RANGE; VerseUiKit.styleSeekBar(this) }
+        trimEnd = SeekBar(this).apply { max = SEEK_RANGE; progress = SEEK_RANGE; VerseUiKit.styleSeekBar(this) }
         trimButton = Button(this).apply {
-            text = "Cortar e salvar vídeo…"
+            text = "Cortar e salvar MP4"
+            VerseUiKit.actionButton(this, primary = true)
             setOnClickListener { requestTrimDestination() }
         }
-        trimPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        trimPanel = VerseUiKit.card(this, 14).apply {
             visibility = View.GONE
-            setPadding(0, dp(4), 0, dp(4))
+            addView(VerseUiKit.text(this@MainActivity, "Corte de vídeo", 16f, VerseUiKit.textPrimary, true))
+            addView(VerseUiKit.text(this@MainActivity, "Ajuste o trecho; o corte é salvo como um novo MP4.", 11f, VerseUiKit.textMuted))
+            addView(VerseUiKit.space(this@MainActivity, 8))
             addView(trimStartLabel)
             addView(trimStart)
             addView(trimEndLabel)
             addView(trimEnd)
-            addView(trimButton)
+            addView(trimButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         }
+        root.addView(trimPanel, marginParams(top = 12))
+        trimUnavailableHint = VerseUiKit.text(this, "Selecione um vídeo na sessão para habilitar o corte.", 12f, VerseUiKit.textMuted).apply {
+            gravity = Gravity.CENTER
+            background = VerseUiKit.rounded(VerseUiKit.panel, dp(13), VerseUiKit.border, dp(1))
+            setPadding(dp(14), dp(13), dp(14), dp(13))
+        }
+        root.addView(trimUnavailableHint, marginParams(top = 12))
         attachTrimListeners()
 
-        val listTitle = TextView(this).apply {
-            text = "Mídias importadas (toque para abrir)"
-            textSize = 15f
-            setPadding(0, dp(6), 0, dp(4))
+        val libraryCard = VerseUiKit.card(this, 14)
+        val libraryHeading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        mediaList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val listScroll = ScrollView(this).apply { addView(mediaList) }
+        libraryHeading.addView(VerseUiKit.text(this, "Mídias da sessão", 15f, VerseUiKit.textPrimary, true), LinearLayout.LayoutParams(0, -2, 1f))
+        mediaCountLabel = VerseUiKit.text(this, "0 itens", 11f, VerseUiKit.textMuted)
+        libraryHeading.addView(mediaCountLabel)
+        libraryCard.addView(libraryHeading)
+        libraryCard.addView(VerseUiKit.text(this, "Toque em um item para abrir na prévia.", 11f, VerseUiKit.textMuted))
+        libraryCard.addView(VerseUiKit.space(this, 10))
+        mediaList = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val listScroll = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(mediaList)
+        }
+        libraryCard.addView(listScroll, LinearLayout.LayoutParams(-1, dp(76)))
+        root.addView(libraryCard, marginParams(top = 12))
 
-        root.addView(title)
-        root.addView(status)
-        root.addView(importButton)
-        root.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
-        root.addView(trimPanel)
-        root.addView(listTitle)
-        root.addView(listScroll, LinearLayout.LayoutParams(-1, dp(125)))
-        setContentView(root)
+        scroll.addView(root)
+        setContentView(scroll)
     }
+
+    private fun marginParams(top: Int = 0, bottom: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(-1, -2).apply {
+            if (top > 0) topMargin = dp(top)
+            if (bottom > 0) bottomMargin = dp(bottom)
+        }
 
     private fun openMediaPicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -173,18 +237,24 @@ class MainActivity : Activity() {
 
     private fun refreshMediaList() {
         mediaList.removeAllViews()
+        mediaCountLabel.text = if (mediaItems.size == 1) "1 item" else "${mediaItems.size} itens"
         mediaItems.forEachIndexed { index, item ->
-            val kind = if (isVideo(item)) "Vídeo" else "Imagem"
-            mediaList.addView(Button(this).apply {
-                text = "$kind · ${item.name}"
-                isAllCaps = false
+            val kind = if (isVideo(item)) "VÍDEO" else "IMAGEM"
+            val tile = VerseUiKit.text(this, "$kind\n${item.name}", 11f, VerseUiKit.textPrimary, true).apply {
+                maxLines = 2
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setPadding(dp(11), dp(7), dp(11), dp(7))
+                VerseUiKit.clickSurface(this, this@MainActivity, selected = index == currentMediaIndex)
                 setOnClickListener { showMedia(index) }
-            })
+            }
+            val params = LinearLayout.LayoutParams(dp(154), -1).apply { marginEnd = dp(8) }
+            mediaList.addView(tile, params)
         }
     }
 
     private fun showMedia(index: Int) {
         val item = mediaItems.getOrNull(index) ?: return
+        currentMediaIndex = index
         try {
             videoPreview.stopPlayback()
             videoPreview.visibility = View.GONE
@@ -192,6 +262,8 @@ class MainActivity : Activity() {
             imagePreview.visibility = View.GONE
             previewLabel.visibility = View.GONE
             trimPanel.visibility = View.GONE
+            trimUnavailableHint.visibility = View.VISIBLE
+            trimUnavailableHint.text = "Selecione um vídeo na sessão para habilitar o corte."
             selectedVideoIndex = -1
             videoDurationMs = 0L
 
@@ -208,7 +280,9 @@ class MainActivity : Activity() {
                     trimEnd.progress = SEEK_RANGE
                     updateTrimLabels()
                     trimPanel.visibility = View.VISIBLE
+                    trimUnavailableHint.visibility = View.GONE
                 } else {
+                    trimUnavailableHint.text = "Não foi possível ler a duração; o corte está indisponível neste vídeo."
                     status.text = "Não consegui ler a duração deste vídeo; o corte não está disponível."
                 }
             } else {
@@ -221,10 +295,15 @@ class MainActivity : Activity() {
                 status.text = "${item.name} · ${if (isVideo(item)) "vídeo" else "imagem"}"
             }
         } catch (_: Exception) {
+            videoPreview.visibility = View.GONE
+            imagePreview.visibility = View.GONE
+            trimPanel.visibility = View.GONE
+            trimUnavailableHint.visibility = View.VISIBLE
             previewLabel.text = "Não foi possível abrir esta mídia."
             previewLabel.visibility = View.VISIBLE
             status.text = "Falha ao abrir ${item.name}. Confira se o arquivo ainda está acessível."
         }
+        refreshMediaList()
     }
 
     private fun readDurationMs(uri: Uri): Long {
