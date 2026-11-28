@@ -38,6 +38,8 @@ class MainActivity : Activity() {
     private lateinit var trimStartLabel: TextView
     private lateinit var trimEndLabel: TextView
     private lateinit var trimButton: Button
+    private lateinit var exportTimelineButton: Button
+    private var pendingExportClips: List<TimelineClip>? = null
     private lateinit var mediaCountLabel: TextView
     private lateinit var trimUnavailableHint: TextView
     private var selectedVideoIndex = -1
@@ -181,7 +183,7 @@ class MainActivity : Activity() {
         timelineCountLabel = VerseUiKit.text(this, "0 clipes", 11f, VerseUiKit.textMuted)
         timelineHeader.addView(timelineCountLabel)
         timelineCard.addView(timelineHeader)
-        timelineCard.addView(VerseUiKit.text(this, "Sequência editável · referências aos originais, sem render/exportação.", 11f, VerseUiKit.textMuted))
+        timelineCard.addView(VerseUiKit.text(this, "Sequência MP4 de vídeos compatíveis; imagens ainda não são renderizadas.", 11f, VerseUiKit.textMuted))
         timelineList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         timelineCard.addView(timelineList)
         val timelineActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -198,6 +200,12 @@ class MainActivity : Activity() {
         timelineActions.addView(saveProjectButton, LinearLayout.LayoutParams(0, -2, 1f))
         timelineActions.addView(reopenProjectButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
         timelineCard.addView(timelineActions, marginParams(top = 10))
+        exportTimelineButton = Button(this).apply {
+            text = "Exportar sequência MP4"
+            VerseUiKit.actionButton(this, primary = true)
+            setOnClickListener { requestTimelineExport() }
+        }
+        timelineCard.addView(exportTimelineButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
         root.addView(timelineCard, marginParams(top = 12))
 
         scroll.addView(root)
@@ -225,6 +233,13 @@ class MainActivity : Activity() {
     @Deprecated("Usa o seletor de documentos do Android para manter acesso às mídias")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_EXPORT_DESTINATION) {
+            val clips = pendingExportClips
+            pendingExportClips = null
+            if (resultCode == RESULT_OK && data?.data != null && clips != null) startTimelineExport(clips, data.data!!)
+            else status.text = "Exportação cancelada; nenhum original foi alterado."
+            return
+        }
         if (requestCode == REQUEST_TRIM_DESTINATION) {
             if (resultCode == RESULT_OK && data?.data != null) startTrim(data.data!!)
             return
@@ -458,6 +473,54 @@ class MainActivity : Activity() {
 
     private fun progressToMs(progress: Int): Long = TrimSelection.toMilliseconds(videoDurationMs, progress)
 
+    private fun requestTimelineExport() {
+        val clips = timeline.items.toList()
+        val problem = TimelineExportPlan.selectionError(clips)
+        if (problem != null) { status.text = problem; return }
+        exportTimelineButton.isEnabled = false
+        status.text = "Verificando codecs e faixas da timeline…"
+        Thread {
+            val checked = runCatching { TimelineExporter.inspect(contentResolver, clips) }
+            runOnUiThread {
+                exportTimelineButton.isEnabled = true
+                val error = checked.exceptionOrNull()
+                if (error != null) {
+                    status.text = error.message ?: "A sequência não pode ser exportada com segurança."
+                    return@runOnUiThread
+                }
+                pendingExportClips = clips
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "video/mp4"
+                    putExtra(Intent.EXTRA_TITLE, "VerseStudio_sequencia.mp4")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }
+                try { startActivityForResult(intent, REQUEST_EXPORT_DESTINATION) }
+                catch (_: Exception) {
+                    pendingExportClips = null
+                    status.text = "Não foi possível abrir o seletor para salvar a sequência."
+                }
+            }
+        }.start()
+    }
+
+    private fun startTimelineExport(clips: List<TimelineClip>, destination: Uri) {
+        exportTimelineButton.isEnabled = false
+        status.text = "Montando MP4 no armazenamento privado…"
+        Thread {
+            val result = runCatching { TimelineExporter.export(contentResolver, clips, destination, cacheDir) }
+            runOnUiThread {
+                exportTimelineButton.isEnabled = true
+                val export = result.getOrNull()
+                status.text = if (export != null) {
+                    "Sequência MP4 exportada (${export.clips} clipes, ${export.outputBytes / 1024} KiB). Os originais permanecem intactos."
+                } else {
+                    result.exceptionOrNull()?.message ?: "Falha ao exportar a sequência."
+                }
+            }
+        }.start()
+    }
+
     private fun requestTrimDestination() {
         if (selectedVideoIndex !in mediaItems.indices) return
         if (!TrimSelection.isValid(videoDurationMs, trimStart.progress, trimEnd.progress)) {
@@ -522,6 +585,7 @@ class MainActivity : Activity() {
         private const val PROJECT_KEY = "timeline_clips_v1"
         private const val REQUEST_MEDIA = 4107
         private const val REQUEST_TRIM_DESTINATION = 4108
+        private const val REQUEST_EXPORT_DESTINATION = 4109
         private const val SEEK_RANGE = TrimSelection.PROGRESS_RANGE
         private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mov", "webm", "3gp", "mkv")
     }
