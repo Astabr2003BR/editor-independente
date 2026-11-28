@@ -37,8 +37,13 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
-      - name: Test and assemble debug APK
-        run: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:assembleDebug
+      - name: Run JVM and real-media Android tests on emulator
+        uses: ReactiveCircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          script: gradle --no-daemon --stacktrace :app:testDebugUnitTest :app:connectedDebugAndroidTest :app:assembleDebug
 
       - name: Name APK
         run: cp app/build/outputs/apk/debug/app-debug.apk 'app/build/outputs/apk/debug/Verse Studio.apk'
