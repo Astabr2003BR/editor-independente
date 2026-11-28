@@ -83,8 +83,11 @@ internal object Media3TimelineExporter {
             prepared.clips.map { item ->
                 val uri = Uri.parse(item.source.uri)
                 val mediaItem = if (item.kind == TimelineMediaKind.IMAGE) {
+                    val mimeType = TimelineExportPlan.imageMimeType(item.source)
+                        ?: throw IOException("Não foi possível identificar o formato da imagem ${item.source.name}.")
                     MediaItem.Builder()
                         .setUri(uri)
+                        .setMimeType(mimeType)
                         .setImageDurationMs(DEFAULT_IMAGE_DURATION_MS)
                         .build()
                 } else {
