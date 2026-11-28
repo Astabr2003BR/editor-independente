@@ -41,3 +41,4 @@ class TimelineExportPlanTest {
         assertEquals(null, TimelineExportPlan.imageMimeType(clip("photo.unknown", "application/octet-stream")))
         assertEquals(null, TimelineExportPlan.imageMimeType(clip("sound.mp3", "audio/mpeg")))
     }
+}
