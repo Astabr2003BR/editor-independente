@@ -33,4 +33,11 @@ class TimelineExportPlanTest {
         assertEquals(TimelineMediaKind.VIDEO, TimelineExportPlan.kindOf(clip("take.mov", "application/octet-stream")))
         assertEquals(TimelineMediaKind.AUDIO, TimelineExportPlan.kindOf(clip("voice.wav", "application/octet-stream")))
     }
-}
+
+    @Test fun resolvesConcreteImageMimeTypeForOpaqueSafUris() {
+        assertEquals("image/jpeg", TimelineExportPlan.imageMimeType(clip("photo.jpg", "application/octet-stream")))
+        assertEquals("image/png", TimelineExportPlan.imageMimeType(clip("photo", "image/png")))
+        assertEquals("image/webp", TimelineExportPlan.imageMimeType(clip("photo.webp", "image/*")))
+        assertEquals(null, TimelineExportPlan.imageMimeType(clip("photo.unknown", "application/octet-stream")))
+        assertEquals(null, TimelineExportPlan.imageMimeType(clip("sound.mp3", "audio/mpeg")))
+    }
