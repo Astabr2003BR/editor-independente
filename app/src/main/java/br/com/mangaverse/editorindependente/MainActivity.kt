@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var trimButton: Button
     private lateinit var exportTimelineButton: Button
     private var pendingExportClips: List<TimelineClip>? = null
+    private var pendingPreparedTimeline: Media3TimelineExporter.PreparedTimeline? = null
     private lateinit var mediaCountLabel: TextView
     private lateinit var trimUnavailableHint: TextView
     private var selectedVideoIndex = -1
@@ -92,7 +93,7 @@ class MainActivity : Activity() {
         }
         val statusDot = VerseUiKit.text(this, "●", 12f, VerseUiKit.accent, true)
         statusCard.addView(statusDot, LinearLayout.LayoutParams(dp(20), -2))
-        status = VerseUiKit.text(this, "Importe imagens ou vídeos para começar.", 13f, VerseUiKit.textMuted)
+        status = VerseUiKit.text(this, "Importe vídeos, imagens ou áudio para começar.", 13f, VerseUiKit.textMuted)
         statusCard.addView(status, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(statusCard, marginParams(top = 14, bottom = 14))
 
@@ -183,7 +184,7 @@ class MainActivity : Activity() {
         timelineCountLabel = VerseUiKit.text(this, "0 clipes", 11f, VerseUiKit.textMuted)
         timelineHeader.addView(timelineCountLabel)
         timelineCard.addView(timelineHeader)
-        timelineCard.addView(VerseUiKit.text(this, "Sequência MP4 de vídeos compatíveis; imagens ainda não são renderizadas.", 11f, VerseUiKit.textMuted))
+        timelineCard.addView(VerseUiKit.text(this, "Transcodifica vídeo, imagem (5 s padrão) e áudio em sequência para MP4 H.264/AAC, conforme os codecs do Android.", 11f, VerseUiKit.textMuted))
         timelineList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         timelineCard.addView(timelineList)
         val timelineActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -223,7 +224,7 @@ class MainActivity : Activity() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = "*/*"
-            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*", "audio/*"))
             putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
@@ -234,9 +235,10 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == REQUEST_EXPORT_DESTINATION) {
-            val clips = pendingExportClips
+            val prepared = pendingPreparedTimeline
+            pendingPreparedTimeline = null
             pendingExportClips = null
-            if (resultCode == RESULT_OK && data?.data != null && clips != null) startTimelineExport(clips, data.data!!)
+            if (resultCode == RESULT_OK && data?.data != null && prepared != null) startTimelineExport(prepared, data.data!!)
             else status.text = "Exportação cancelada; nenhum original foi alterado."
             return
         }
@@ -288,7 +290,12 @@ class MainActivity : Activity() {
         mediaList.removeAllViews()
         mediaCountLabel.text = if (mediaItems.size == 1) "1 item" else "${mediaItems.size} itens"
         mediaItems.forEachIndexed { index, item ->
-            val kind = if (isVideo(item)) "VÍDEO" else "IMAGEM"
+            val kind = when (TimelineExportPlan.kindOf(TimelineClip(item.uri.toString(), item.name, item.mimeType))) {
+                TimelineMediaKind.VIDEO -> "VÍDEO"
+                TimelineMediaKind.IMAGE -> "IMAGEM"
+                TimelineMediaKind.AUDIO -> "ÁUDIO"
+                null -> "MÍDIA"
+            }
             val tile = VerseUiKit.text(this, "$kind\n${item.name}", 11f, VerseUiKit.textPrimary, true).apply {
                 maxLines = 2
                 ellipsize = android.text.TextUtils.TruncateAt.END
@@ -320,6 +327,7 @@ class MainActivity : Activity() {
 
     private fun showMedia(index: Int) {
         val item = mediaItems.getOrNull(index) ?: return
+        val itemKind = TimelineExportPlan.kindOf(TimelineClip(item.uri.toString(), item.name, item.mimeType))
         currentMediaIndex = index
         try {
             videoPreview.stopPlayback()
@@ -351,14 +359,17 @@ class MainActivity : Activity() {
                     trimUnavailableHint.text = "Não foi possível ler a duração; o corte está indisponível neste vídeo."
                     status.text = "Não consegui ler a duração deste vídeo; o corte não está disponível."
                 }
-            } else {
+            } else if (itemKind == TimelineMediaKind.IMAGE) {
                 imagePreview.setImageURI(item.uri)
                 imagePreview.visibility = View.VISIBLE
+            } else {
+                previewLabel.text = "Áudio importado · será incluído na timeline"
+                previewLabel.visibility = View.VISIBLE
             }
             if (status.text.isNullOrBlank() || status.text.startsWith("Importe")) {
-                status.text = "${item.name} · ${if (isVideo(item)) "vídeo" else "imagem"}"
+                status.text = "${item.name} · ${when (itemKind) { TimelineMediaKind.VIDEO -> "vídeo"; TimelineMediaKind.IMAGE -> "imagem"; TimelineMediaKind.AUDIO -> "áudio"; null -> "mídia" }}"
             } else if (videoDurationMs > 0L || !isVideo(item)) {
-                status.text = "${item.name} · ${if (isVideo(item)) "vídeo" else "imagem"}"
+                status.text = "${item.name} · ${when (itemKind) { TimelineMediaKind.VIDEO -> "vídeo"; TimelineMediaKind.IMAGE -> "imagem"; TimelineMediaKind.AUDIO -> "áudio"; null -> "mídia" }}"
             }
         } catch (_: Exception) {
             videoPreview.visibility = View.GONE
@@ -382,7 +393,12 @@ class MainActivity : Activity() {
                 background = VerseUiKit.rounded(VerseUiKit.panel, dp(10), VerseUiKit.border, dp(1))
                 setPadding(dp(8), dp(4), dp(4), dp(4))
             }
-            val kind = if (clip.mimeType.startsWith("video/") || VIDEO_EXTENSIONS.any { clip.name.endsWith(".$it", true) }) "VÍDEO" else "IMAGEM"
+            val kind = when (TimelineExportPlan.kindOf(clip)) {
+                TimelineMediaKind.VIDEO -> "VÍDEO"
+                TimelineMediaKind.IMAGE -> "IMAGEM"
+                TimelineMediaKind.AUDIO -> "ÁUDIO"
+                null -> "MÍDIA"
+            }
             row.addView(VerseUiKit.text(this, "${index + 1}. $kind · ${clip.name}", 12f, VerseUiKit.textPrimary, true), LinearLayout.LayoutParams(0, -2, 1f))
             fun control(label: String, enabled: Boolean = true, action: () -> Unit) {
                 val button = Button(this).apply {
@@ -478,47 +494,53 @@ class MainActivity : Activity() {
         val problem = TimelineExportPlan.selectionError(clips)
         if (problem != null) { status.text = problem; return }
         exportTimelineButton.isEnabled = false
-        status.text = "Verificando codecs e faixas da timeline…"
+        status.text = "Validando itens e durações da timeline…"
         Thread {
-            val checked = runCatching { TimelineExporter.inspect(contentResolver, clips) }
+            val checked = runCatching { Media3TimelineExporter.prepare(contentResolver, clips) }
             runOnUiThread {
                 exportTimelineButton.isEnabled = true
-                val error = checked.exceptionOrNull()
-                if (error != null) {
-                    status.text = error.message ?: "A sequência não pode ser exportada com segurança."
+                val prepared = checked.getOrNull()
+                if (prepared == null) {
+                    status.text = checked.exceptionOrNull()?.message ?: "A timeline não passou na validação segura."
                     return@runOnUiThread
                 }
                 pendingExportClips = clips
+                pendingPreparedTimeline = prepared
                 val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     addCategory(Intent.CATEGORY_OPENABLE)
                     type = "video/mp4"
-                    putExtra(Intent.EXTRA_TITLE, "VerseStudio_sequencia.mp4")
+                    putExtra(Intent.EXTRA_TITLE, "VerseStudio_sequencia_${System.currentTimeMillis()}.mp4")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 }
                 try { startActivityForResult(intent, REQUEST_EXPORT_DESTINATION) }
                 catch (_: Exception) {
                     pendingExportClips = null
+                    pendingPreparedTimeline = null
                     status.text = "Não foi possível abrir o seletor para salvar a sequência."
                 }
             }
         }.start()
     }
 
-    private fun startTimelineExport(clips: List<TimelineClip>, destination: Uri) {
+    private fun startTimelineExport(prepared: Media3TimelineExporter.PreparedTimeline, destination: Uri) {
         exportTimelineButton.isEnabled = false
-        status.text = "Montando MP4 no armazenamento privado…"
-        Thread {
-            val result = runCatching { TimelineExporter.export(contentResolver, clips, destination, cacheDir) }
-            runOnUiThread {
-                exportTimelineButton.isEnabled = true
-                val export = result.getOrNull()
-                status.text = if (export != null) {
-                    "Sequência MP4 exportada (${export.clips} clipes, ${export.outputBytes / 1024} KiB). Os originais permanecem intactos."
-                } else {
-                    result.exceptionOrNull()?.message ?: "Falha ao exportar a sequência."
-                }
-            }
-        }.start()
+        status.text = "Renderizando MP4 H.264/AAC no cache privado…"
+        try {
+            Media3TimelineExporter.export(
+                this, contentResolver, prepared, destination, cacheDir,
+                onFinished = { result -> runOnUiThread {
+                    exportTimelineButton.isEnabled = true
+                    status.text = "MP4 exportado: ${result.clips} itens, ${result.outputBytes / 1024} KiB. Originais intactos."
+                } },
+                onFailure = { message -> runOnUiThread {
+                    exportTimelineButton.isEnabled = true
+                    status.text = message
+                } }
+            )
+        } catch (error: Exception) {
+            exportTimelineButton.isEnabled = true
+            status.text = error.message ?: "Falha ao iniciar a exportação da timeline."
+        }
     }
 
     private fun requestTrimDestination() {
