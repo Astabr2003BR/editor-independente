@@ -13,7 +13,7 @@ Projeto novo e independente, criado sem copiar código, recursos, nomes internos
 
 ## Limites desta base
 
-Isto ainda não é um editor de vídeo completo. Não há linha do tempo, corte/trim, montagem de clipes, áudio, texto, efeitos, exportação/renderização, salvamento de projetos, sincronização ou integração com Toqi. A lista selecionada existe apenas durante a execução atual do app; disponibilidade posterior das URIs depende do provedor de documentos e das permissões concedidas.
+Isto ainda não é um editor completo. Há uma timeline simples, um fluxo de corte legado que permanece fechado por segurança, salvamento local do projeto e exportação experimental de sequência com Media3. Não há texto, efeitos, sincronização ou integração com Toqi. A exportação depende dos decodificadores/encoders e das permissões que o aparelho/provedor SAF disponibilizar; falhas do codec continuam possíveis.
 
 ## Estrutura
 
@@ -23,13 +23,13 @@ Isto ainda não é um editor de vídeo completo. Não há linha do tempo, corte/
 - `app/src/main/java/br/com/mangaverse/editorindependente/MainActivity.kt`: tela, SAF e pré-visualização.
 - `app/src/main/res/values/`: nome e tema.
 
-## Compilar (build ainda não executado localmente)
+## Compilar e testar
 
-A configuração usa Android Gradle Plugin 8.7.3, Kotlin Android Plugin 2.0.21, Gradle 8.9, JDK 17 e Android SDK Platform 35. O projeto não inclui Gradle Wrapper: em ambiente local, instale esses requisitos e execute `gradle --no-daemon :app:assembleDebug` na pasta do projeto.
+O projeto usa Android Gradle Plugin 8.7.3, Kotlin Android Plugin 2.0.21, JDK 17, Android SDK Platform 36 e Gradle 8.11.1; não inclui Gradle Wrapper. Para compilar e rodar os testes JVM localmente: `gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug`.
 
-O workflow `.github/workflows/android-debug.yml` configura JDK 17, Android SDK 35 e Gradle 8.9; executa `:app:assembleDebug` e publica `app/build/outputs/apk/debug/app-debug.apk` como artifact `editor-independente-debug-apk` por 14 dias. Ele roda em push, pull request e manualmente (`workflow_dispatch`). O workflow só executará após estes arquivos serem enviados a um repositório GitHub.
+O teste de integração `Media3TimelineExporterInstrumentedTest` usa bytes reais de um MP4 H.264 de 1 s e gera um JPEG real no aparelho/emulador. Ele exporta vídeo + imagem, verifica trilha/amostras, duração e decodifica quadros coloridos de ambos os segmentos. Para executá-lo com um emulador já iniciado: `gradle --no-daemon :app:connectedDebugAndroidTest`.
 
-Neste ambiente não há Java nem Gradle instalados e há menos de 100 MB livres; por isso, nenhum APK/build foi produzido nem dependências foram instaladas.
+O workflow `.github/workflows/android-debug.yml` roda os testes JVM, o teste de mídia em emulador Android 35 e a compilação do APK em push, pull request ou manualmente. O teste de integração não substitui validação física em aparelhos/SAF de fabricantes diferentes; codecs e provedores reais continuam variáveis.
 
 ## Próximos passos possíveis
 
