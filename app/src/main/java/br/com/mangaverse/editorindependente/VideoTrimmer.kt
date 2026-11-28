@@ -9,6 +9,9 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.system.Os
+import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 
@@ -26,7 +29,7 @@ internal object VideoTrimmer {
         require(requestedStartMs >= 0L && requestedEndMs > requestedStartMs) {
             "O trecho selecionado é inválido."
         }
-        if (source == destination) throw IOException("Escolha outro arquivo para preservar o vídeo original.")
+        rejectSourceCollision(resolver, source, destination)
         val startUs = requestedStartMs * 1_000L
         val endUs = requestedEndMs * 1_000L
         val videoTrack = findVideoTrack(resolver, source)
@@ -35,15 +38,17 @@ internal object VideoTrimmer {
         val rotation = readRotation(resolver, source)
 
         val extractor = MediaExtractor()
+        val tempFile = try {
+            File.createTempFile("verse-trim-", ".mp4")
+        } catch (e: Exception) {
+            extractor.release()
+            throw IOException("Não foi possível preparar um arquivo temporário privado.", e)
+        }
         var muxer: MediaMuxer? = null
-        var descriptor: ParcelFileDescriptor? = null
         var muxerStarted = false
-        var completed = false
         try {
             setDataSource(extractor, resolver, source)
-            descriptor = resolver.openFileDescriptor(destination, "w")
-                ?: throw IOException("Não foi possível criar o arquivo de saída.")
-            val outputMuxer = MediaMuxer(descriptor.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val outputMuxer = MediaMuxer(tempFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             muxer = outputMuxer
             if (rotation in setOf(90, 180, 270)) outputMuxer.setOrientationHint(rotation)
 
@@ -130,7 +135,20 @@ internal object VideoTrimmer {
             if (videoSamples == 0) throw IOException("O corte não gerou quadros. Tente selecionar um trecho maior.")
             muxer.stop()
             muxerStarted = false
-            completed = true
+            muxer.release()
+            muxer = null
+
+            // Only touch the SAF-created destination after the complete MP4 exists locally.
+            // Never delete the external URI: providers may map it to a pre-existing document.
+            rejectSourceCollision(resolver, source, destination)
+            val outputDescriptor = resolver.openFileDescriptor(destination, "w")
+                ?: throw IOException("Não foi possível gravar o arquivo de saída.")
+            FileInputStream(tempFile).use { input ->
+                ParcelFileDescriptor.AutoCloseOutputStream(outputDescriptor).use { output ->
+                    input.copyTo(output)
+                    output.flush()
+                }
+            }
             return Result(actualStartUs, endUs, videoSamples, audioSamples)
         } catch (e: IOException) {
             throw e
@@ -139,10 +157,40 @@ internal object VideoTrimmer {
         } finally {
             if (muxerStarted) try { muxer?.stop() } catch (_: Exception) { }
             try { muxer?.release() } catch (_: Exception) { }
-            try { descriptor?.close() } catch (_: Exception) { }
             try { extractor.release() } catch (_: Exception) { }
-            if (!completed) try { resolver.delete(destination, null, null) } catch (_: Exception) { }
+            try { tempFile.delete() } catch (_: Exception) { }
         }
+    }
+
+    private fun rejectSourceCollision(resolver: ContentResolver, source: Uri, destination: Uri) {
+        // Exact URI equality is a conservative rejection, not the sole identity test.
+        if (source == destination) throw IOException("Escolha outro arquivo para preservar o vídeo original.")
+
+        // SAF document IDs are provider-scoped identities; compare both authority and ID.
+        if (!source.authority.isNullOrBlank() && source.authority == destination.authority) {
+            val sourceId = runCatching { android.provider.DocumentsContract.getDocumentId(source) }.getOrNull()
+            val destinationId = runCatching { android.provider.DocumentsContract.getDocumentId(destination) }.getOrNull()
+            if (sourceId != null && destinationId != null && sourceId == destinationId) {
+                throw IOException("A saída aponta para o mesmo documento do vídeo original. Escolha outro arquivo.")
+            }
+        }
+
+        // Also detect aliases exposed as the same underlying inode when providers support fstat.
+        val sourceStat = descriptorStat(resolver, source)
+        val destinationStat = descriptorStat(resolver, destination)
+        if (sourceStat != null && destinationStat != null &&
+            sourceStat.first == destinationStat.first && sourceStat.second == destinationStat.second) {
+            throw IOException("A saída aponta para o mesmo arquivo do vídeo original. Escolha outro arquivo.")
+        }
+    }
+
+    private fun descriptorStat(resolver: ContentResolver, uri: Uri): Pair<Long, Long>? = try {
+        resolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+            val stat = Os.fstat(descriptor.fileDescriptor)
+            stat.st_dev to stat.st_ino
+        }
+    } catch (_: Exception) {
+        null
     }
 
     private fun findVideoTrack(resolver: ContentResolver, source: Uri): Int {

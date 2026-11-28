@@ -6,6 +6,8 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import org.json.JSONArray
+import org.json.JSONObject
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -22,6 +24,9 @@ class MainActivity : Activity() {
     private data class MediaItem(val uri: Uri, val name: String, val mimeType: String)
 
     private val mediaItems = mutableListOf<MediaItem>()
+    private val timeline = ProjectTimeline()
+    private lateinit var timelineList: LinearLayout
+    private lateinit var timelineCountLabel: TextView
     private lateinit var status: TextView
     private lateinit var previewLabel: TextView
     private lateinit var imagePreview: ImageView
@@ -167,8 +172,37 @@ class MainActivity : Activity() {
         libraryCard.addView(listScroll, LinearLayout.LayoutParams(-1, dp(76)))
         root.addView(libraryCard, marginParams(top = 12))
 
+        val timelineCard = VerseUiKit.card(this, 14)
+        val timelineHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        timelineHeader.addView(VerseUiKit.text(this, "Timeline do projeto", 15f, VerseUiKit.textPrimary, true), LinearLayout.LayoutParams(0, -2, 1f))
+        timelineCountLabel = VerseUiKit.text(this, "0 clipes", 11f, VerseUiKit.textMuted)
+        timelineHeader.addView(timelineCountLabel)
+        timelineCard.addView(timelineHeader)
+        timelineCard.addView(VerseUiKit.text(this, "Sequência editável · referências aos originais, sem render/exportação.", 11f, VerseUiKit.textMuted))
+        timelineList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        timelineCard.addView(timelineList)
+        val timelineActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val saveProjectButton = Button(this).apply {
+            text = "Salvar projeto"
+            VerseUiKit.actionButton(this, primary = true)
+            setOnClickListener { saveProject(); status.text = "Projeto salvo neste aparelho. Os originais permanecem intactos." }
+        }
+        val reopenProjectButton = Button(this).apply {
+            text = "Reabrir"
+            VerseUiKit.actionButton(this, primary = false)
+            setOnClickListener { restoreProject(); status.text = "Projeto reaberto. Confira o acesso às mídias." }
+        }
+        timelineActions.addView(saveProjectButton, LinearLayout.LayoutParams(0, -2, 1f))
+        timelineActions.addView(reopenProjectButton, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(8) })
+        timelineCard.addView(timelineActions, marginParams(top = 10))
+        root.addView(timelineCard, marginParams(top = 12))
+
         scroll.addView(root)
         setContentView(scroll)
+        restoreProject()
     }
 
     private fun marginParams(top: Int = 0, bottom: Int = 0): LinearLayout.LayoutParams =
@@ -247,8 +281,25 @@ class MainActivity : Activity() {
                 VerseUiKit.clickSurface(this, this@MainActivity, selected = index == currentMediaIndex)
                 setOnClickListener { showMedia(index) }
             }
+            val addToTimeline = Button(this).apply {
+                text = "+ Timeline"
+                VerseUiKit.actionButton(this, primary = false)
+                setOnClickListener {
+                    val clip = TimelineClip(item.uri.toString(), item.name, item.mimeType)
+                    if (timeline.add(clip)) {
+                        refreshTimeline()
+                        saveProject()
+                        status.text = "${item.name} adicionado à timeline."
+                    } else status.text = "Essa mídia já está na timeline."
+                }
+            }
+            val mediaTile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(tile, LinearLayout.LayoutParams(-1, 0, 1f))
+                addView(addToTimeline, LinearLayout.LayoutParams(-1, dp(40)))
+            }
             val params = LinearLayout.LayoutParams(dp(154), -1).apply { marginEnd = dp(8) }
-            mediaList.addView(tile, params)
+            mediaList.addView(mediaTile, params)
         }
     }
 
@@ -303,6 +354,67 @@ class MainActivity : Activity() {
             previewLabel.visibility = View.VISIBLE
             status.text = "Falha ao abrir ${item.name}. Confira se o arquivo ainda está acessível."
         }
+        refreshMediaList()
+    }
+
+    private fun refreshTimeline() {
+        timelineList.removeAllViews()
+        timelineCountLabel.text = if (timeline.items.size == 1) "1 clipe" else "${timeline.items.size} clipes"
+        timeline.items.forEachIndexed { index, clip ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = VerseUiKit.rounded(VerseUiKit.panel, dp(10), VerseUiKit.border, dp(1))
+                setPadding(dp(8), dp(4), dp(4), dp(4))
+            }
+            val kind = if (clip.mimeType.startsWith("video/") || VIDEO_EXTENSIONS.any { clip.name.endsWith(".$it", true) }) "VÍDEO" else "IMAGEM"
+            row.addView(VerseUiKit.text(this, "${index + 1}. $kind · ${clip.name}", 12f, VerseUiKit.textPrimary, true), LinearLayout.LayoutParams(0, -2, 1f))
+            fun control(label: String, enabled: Boolean = true, action: () -> Unit) {
+                val button = Button(this).apply {
+                    text = label
+                    isEnabled = enabled
+                    VerseUiKit.actionButton(this, primary = false)
+                    setOnClickListener { action() }
+                }
+                row.addView(button, LinearLayout.LayoutParams(dp(48), dp(44)))
+            }
+            control("↑", index > 0) { timeline.move(index, -1); refreshTimeline(); saveProject() }
+            control("↓", index < timeline.items.lastIndex) { timeline.move(index, 1); refreshTimeline(); saveProject() }
+            control("×") { timeline.remove(index); refreshTimeline(); saveProject() }
+            timelineList.addView(row, marginParams(top = 6))
+        }
+    }
+
+    private fun saveProject() {
+        val json = JSONArray()
+        timeline.items.forEach { clip ->
+            json.put(JSONObject().put("uri", clip.uri).put("name", clip.name).put("mimeType", clip.mimeType))
+        }
+        getSharedPreferences(PROJECT_PREFS, MODE_PRIVATE).edit().putString(PROJECT_KEY, json.toString()).apply()
+    }
+
+    private fun restoreProject() {
+        val raw = getSharedPreferences(PROJECT_PREFS, MODE_PRIVATE).getString(PROJECT_KEY, null)
+        if (raw != null) {
+            try {
+                val json = JSONArray(raw)
+                val clips = (0 until json.length()).mapNotNull { i ->
+                    val obj = json.optJSONObject(i) ?: return@mapNotNull null
+                    val uri = obj.optString("uri")
+                    val name = obj.optString("name", "Mídia")
+                    val mime = obj.optString("mimeType", "")
+                    if (uri.isBlank()) null else TimelineClip(uri, name, mime)
+                }
+                timeline.replace(clips)
+            } catch (_: Exception) {
+                status.text = "Não foi possível ler o projeto salvo."
+            }
+        }
+        timeline.items.forEach { clip ->
+            val uri = Uri.parse(clip.uri)
+            if (mediaItems.none { it.uri == uri }) mediaItems.add(MediaItem(uri, clip.name, clip.mimeType))
+        }
+        refreshTimeline()
         refreshMediaList()
     }
 
@@ -406,6 +518,8 @@ class MainActivity : Activity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        private const val PROJECT_PREFS = "verse_studio_project"
+        private const val PROJECT_KEY = "timeline_clips_v1"
         private const val REQUEST_MEDIA = 4107
         private const val REQUEST_TRIM_DESTINATION = 4108
         private const val SEEK_RANGE = TrimSelection.PROGRESS_RANGE
