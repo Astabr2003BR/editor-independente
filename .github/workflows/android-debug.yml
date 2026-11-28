@@ -52,7 +52,30 @@ jobs:
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -accel off
-          script: gradle --no-daemon --stacktrace :app:connectedDebugAndroidTest
+          script: |
+            set +e
+            gradle --no-daemon --stacktrace :app:connectedDebugAndroidTest
+            test_status=$?
+            mkdir -p app/build/reports/androidTests
+            if adb logcat -d -b all -v threadtime > app/build/reports/androidTests/instrumentation-logcat.txt 2>&1; then
+              :
+            else
+              printf "\n[Toqi] adb logcat capture failed (exit %s).\n" "$?" >> app/build/reports/androidTests/instrumentation-logcat.txt
+            fi
+            printf "connectedDebugAndroidTest exit code: %s\n" "$test_status" > app/build/reports/androidTests/instrumentation-exit-code.txt
+            exit "$test_status"
+
+      - name: Upload Android test reports and logcat
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-test-diagnostics
+          path: |
+            app/build/reports/androidTests/**
+            app/build/outputs/androidTest-results/**
+            app/build/outputs/connected_android_test_additional_output/**
+          if-no-files-found: warn
+          retention-days: 14
 
       - name: Name APK
         run: cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/Verse Studio.apk"
