@@ -6,6 +6,8 @@ plugins {
 android {
     namespace = "br.com.mangaverse.editorindependente"
     compileSdk = 36
+    // Supplies the deprecated framework test mocks referenced by instrumented tests.
+    useLibrary("android.test.mock")
 
     defaultConfig {
         applicationId = "br.com.mangaverse.editorindependente"
