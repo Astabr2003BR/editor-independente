@@ -26,6 +26,23 @@ internal object TimelineExportPlan {
 
     fun isVideo(clip: TimelineClip): Boolean = kindOf(clip) == TimelineMediaKind.VIDEO
 
+    /** A SAF content URI may have no useful filename suffix, so preserve its concrete image MIME type. */
+    fun imageMimeType(clip: TimelineClip): String? {
+        if (kindOf(clip) != TimelineMediaKind.IMAGE) return null
+        val declared = clip.mimeType.trim().lowercase()
+        if (declared.startsWith("image/") && declared != "image/*") return declared
+        return when (clip.name.substringAfterLast('.', "").lowercase()) {
+            "jpg", "jpeg" -> "image/jpeg"
+            "png" -> "image/png"
+            "webp" -> "image/webp"
+            "bmp" -> "image/bmp"
+            "gif" -> "image/gif"
+            "heic" -> "image/heic"
+            "heif" -> "image/heif"
+            else -> null
+        }
+    }
+
     private fun hasExtension(name: String, extensions: Set<String>): Boolean =
         extensions.any { name.endsWith(".$it", ignoreCase = true) }
 }
