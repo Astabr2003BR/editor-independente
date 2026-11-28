@@ -9,6 +9,7 @@ android {
 
     defaultConfig {
         applicationId = "br.com.mangaverse.editorindependente"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = 26
         targetSdk = 35
         versionCode = 1
@@ -28,4 +29,7 @@ android {
 dependencies {
     implementation("androidx.media3:media3-transformer:1.11.1")
     testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
