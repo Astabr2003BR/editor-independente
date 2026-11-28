@@ -46,7 +46,7 @@ class MainActivity : Activity() {
         window.decorView.systemUiVisibility = 0
 
         val scroll = ScrollView(this).apply {
-            fillViewport = true
+            isFillViewport = true
             clipToPadding = false
             setBackgroundColor(VerseUiKit.background)
         }
