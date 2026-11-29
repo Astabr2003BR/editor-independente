@@ -56,8 +56,14 @@ internal object VideoTrimmer {
         require(requestedStartMs >= 0L && requestedEndMs > requestedStartMs) {
             "O trecho selecionado é inválido."
         }
-        val startUs = requestedStartMs * 1_000L
-        val endUs = requestedEndMs * 1_000L
+        val startUs: Long
+        val endUs: Long
+        try {
+            startUs = Math.multiplyExact(requestedStartMs, 1_000L)
+            endUs = Math.multiplyExact(requestedEndMs, 1_000L)
+        } catch (error: ArithmeticException) {
+            throw IOException("O trecho selecionado excede o limite de duração suportado.", error)
+        }
         val videoTrack = findVideoTrack(resolver, source)
         val actualStartUs = findNextVideoSync(resolver, source, videoTrack, startUs)
         if (actualStartUs >= endUs) throw IOException("Não há um quadro-chave dentro do trecho escolhido. Aumente a duração do corte.")
