@@ -11,7 +11,7 @@ def safe(s):
 def adb(args):
  try:
   p=subprocess.run(["adb",*args],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors="replace",timeout=30)
-  return f"$ adb {" ".join(args)}\n[exit {p.returncode}]\n{p.stdout}"
+  return "$ adb " + " ".join(args) + f"\n[exit {p.returncode}]\n" + p.stdout
  except Exception as e: return f"[adb unavailable: {type(e).__name__}: {e}]"
 def main():
  ap=argparse.ArgumentParser(); ap.add_argument("--exit-code",type=int,required=True); a=ap.parse_args()
