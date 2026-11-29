@@ -573,17 +573,39 @@ class MainActivity : Activity() {
         trimButton.isEnabled = false
         status.text = "Cortando vídeo… não feche o app."
         Thread {
+            var privateOutput: VideoTrimmer.PrivateOutput? = null
+            var published = false
+            var failure: Exception? = null
+            var cleanupFailure: Exception? = null
             try {
-                val result = VideoTrimmer.trim(contentResolver, item.uri, destination, startMs, endMs)
-                runOnUiThread {
-                    trimButton.isEnabled = true
-                    val snappedStartMs = result.actualStartUs / 1_000L
-                    status.text = "Corte salvo. O início foi ajustado ao quadro-chave ${formatTime(snappedStartMs)}."
-                }
+                val output = VideoTrimmer.trimToCache(this, contentResolver, item.uri, startMs, endMs)
+                privateOutput = output
+                MediaStoreTrimPublisher.publish(
+                    contentResolver,
+                    listOf(item.uri),
+                    destination,
+                    output.file
+                )
+                published = true
             } catch (error: Exception) {
-                runOnUiThread {
-                    trimButton.isEnabled = true
-                    status.text = error.message ?: "Falha ao cortar o vídeo."
+                failure = error
+            } finally {
+                try { privateOutput?.close() }
+                catch (error: Exception) { cleanupFailure = error }
+            }
+            runOnUiThread {
+                trimButton.isEnabled = true
+                if (published) {
+                    val snappedStartMs = privateOutput?.result?.actualStartUs?.div(1_000L) ?: startMs
+                    status.text = if (cleanupFailure == null) {
+                        "Corte salvo. O início foi ajustado ao quadro-chave ${formatTime(snappedStartMs)}."
+                    } else {
+                        "Corte salvo, mas não consegui limpar a cópia temporária privada."
+                    }
+                } else {
+                    val detail = failure?.message ?: "Falha ao cortar o vídeo."
+                    status.text = if (cleanupFailure == null) detail
+                    else "$detail A limpeza da cópia temporária também falhou."
                 }
             }
         }.start()
