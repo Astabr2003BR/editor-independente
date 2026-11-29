@@ -34,6 +34,17 @@ class TimelineExportPlanTest {
         assertEquals(TimelineMediaKind.AUDIO, TimelineExportPlan.kindOf(clip("voice.wav", "application/octet-stream")))
     }
 
+    @Test fun explicitMimeTypeWinsOverConflictingDisplayNameExtension() {
+        val audioOnlyMp4 = clip("voice.mp4", "audio/mp4")
+        assertEquals(TimelineMediaKind.AUDIO, TimelineExportPlan.kindOf(audioOnlyMp4))
+        assertEquals("Inclua ao menos um vídeo ou uma imagem; áudio sozinho não gera imagem no MP4.",
+            TimelineExportPlan.selectionError(listOf(audioOnlyMp4)))
+        val typedImage = clip("photo.mp4", "image/jpeg; charset=binary")
+        assertEquals(TimelineMediaKind.IMAGE, TimelineExportPlan.kindOf(typedImage))
+        assertEquals("image/jpeg", TimelineExportPlan.imageMimeType(typedImage))
+        assertEquals(TimelineMediaKind.VIDEO, TimelineExportPlan.kindOf(clip("clip.jpg", "video/mp4")))
+    }
+
     @Test fun resolvesConcreteImageMimeTypeForOpaqueSafUris() {
         assertEquals("image/jpeg", TimelineExportPlan.imageMimeType(clip("photo.jpg", "application/octet-stream")))
         assertEquals("image/png", TimelineExportPlan.imageMimeType(clip("photo", "image/png")))

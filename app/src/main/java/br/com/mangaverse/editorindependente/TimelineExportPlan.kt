@@ -17,11 +17,23 @@ internal object TimelineExportPlan {
         return null
     }
 
-    fun kindOf(clip: TimelineClip): TimelineMediaKind? = when {
-        clip.mimeType.startsWith("video/", ignoreCase = true) || hasExtension(clip.name, videoExtensions) -> TimelineMediaKind.VIDEO
-        clip.mimeType.startsWith("image/", ignoreCase = true) || hasExtension(clip.name, imageExtensions) -> TimelineMediaKind.IMAGE
-        clip.mimeType.startsWith("audio/", ignoreCase = true) || hasExtension(clip.name, audioExtensions) -> TimelineMediaKind.AUDIO
-        else -> null
+    fun kindOf(clip: TimelineClip): TimelineMediaKind? {
+        // SAF providers can expose an audio-only MP4 with a .mp4 name. Trust an explicit
+        // media type before falling back to the display-name suffix, or it is mistaken
+        // for a visual clip and can bypass the "at least one visual item" check.
+        val declaredMimeType = clip.mimeType.trim().substringBefore(;).trim()
+        when {
+            declaredMimeType.startsWith("video/", ignoreCase = true) -> return TimelineMediaKind.VIDEO
+            declaredMimeType.startsWith("image/", ignoreCase = true) -> return TimelineMediaKind.IMAGE
+            declaredMimeType.startsWith("audio/", ignoreCase = true) -> return TimelineMediaKind.AUDIO
+        }
+
+        return when {
+            hasExtension(clip.name, videoExtensions) -> TimelineMediaKind.VIDEO
+            hasExtension(clip.name, imageExtensions) -> TimelineMediaKind.IMAGE
+            hasExtension(clip.name, audioExtensions) -> TimelineMediaKind.AUDIO
+            else -> null
+        }
     }
 
     fun isVideo(clip: TimelineClip): Boolean = kindOf(clip) == TimelineMediaKind.VIDEO
@@ -29,9 +41,9 @@ internal object TimelineExportPlan {
     /** A SAF content URI may have no useful filename suffix, so preserve its concrete image MIME type. */
     fun imageMimeType(clip: TimelineClip): String? {
         if (kindOf(clip) != TimelineMediaKind.IMAGE) return null
-        val declared = clip.mimeType.trim().lowercase()
+        val declared = clip.mimeType.trim().substringBefore(;).trim().lowercase()
         if (declared.startsWith("image/") && declared != "image/*") return declared
-        return when (clip.name.substringAfterLast('.', "").lowercase()) {
+        return when (clip.name.substringAfterLast(., "").lowercase()) {
             "jpg", "jpeg" -> "image/jpeg"
             "png" -> "image/png"
             "webp" -> "image/webp"
