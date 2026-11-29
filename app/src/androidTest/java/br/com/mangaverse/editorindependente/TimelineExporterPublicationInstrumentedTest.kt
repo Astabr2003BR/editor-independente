@@ -97,7 +97,61 @@ class TimelineExporterPublicationInstrumentedTest {
     }
 
     @Test
-    fun partialPublicationIsDeletedAndSourceRemainsUnchanged() {
+    fun unknownSourceIdentityFailsClosedWithoutPublishingOrChangingSource() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dir = freshTestDir(context, "timeline-publication-unknown-source-identity")
+        val provider = FakeTimelineExportProvider(dir, failOutputAfterBytes = null, unknownSourceIdentity = true)
+        val render = File(dir, "completed-private-render.mp4").apply { writeBytes(ByteArray(1024) { it.toByte() }) }
+        try {
+            val original = provider.sourceBytes()
+            var failure: IOException? = null
+            try {
+                MediaStoreTrimPublisher.publish(
+                    provider.resolver(context), listOf(Uri.parse(provider.clip().uri)),
+                    provider.destinationUri, render
+                )
+            } catch (error: IOException) {
+                failure = error
+            }
+
+            assertTrue("Unknown source identity must block publication", failure != null)
+            assertTrue(failure?.message.orEmpty().contains("originais", ignoreCase = true))
+            assertEquals("Destination must remain empty when source identity is unknown", 0L, provider.publishedBytes())
+            assertEquals("Source changed after identity refusal", original.toList(), provider.sourceBytes().toList())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun unknownDestinationIdentityFailsClosedWithoutPublishingOrChangingSource() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dir = freshTestDir(context, "timeline-publication-unknown-destination-identity")
+        val provider = FakeTimelineExportProvider(dir, failOutputAfterBytes = null, unknownDestinationIdentity = true)
+        val render = File(dir, "completed-private-render.mp4").apply { writeBytes(ByteArray(1024) { it.toByte() }) }
+        try {
+            val original = provider.sourceBytes()
+            var failure: IOException? = null
+            try {
+                MediaStoreTrimPublisher.publish(
+                    provider.resolver(context), listOf(Uri.parse(provider.clip().uri)),
+                    provider.destinationUri, render
+                )
+            } catch (error: IOException) {
+                failure = error
+            }
+
+            assertTrue("Unknown destination identity must block publication", failure != null)
+            assertTrue(failure?.message.orEmpty().contains("identidade", ignoreCase = true))
+            assertEquals("Destination must remain empty when its identity is unknown", 0L, provider.publishedBytes())
+            assertEquals("Source changed after identity refusal", original.toList(), provider.sourceBytes().toList())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun partialPublicationIsPreservedAndSourceRemainsUnchanged() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dir = freshTestDir(context, "timeline-publication-cleanup")
         val provider = FakeTimelineExportProvider(dir, failOutputAfterBytes = null)
@@ -120,7 +174,7 @@ class TimelineExporterPublicationInstrumentedTest {
             }
 
             assertTrue("Expected injected partial publication failure", failure != null)
-            assertEquals("Partial destination should be removed after provider confirms deletion", 0L, provider.publishedBytes())
+            assertEquals("Partial destination must be preserved; cleanup is forbidden", 4L, provider.publishedBytes())
             assertEquals("Source changed after partial publication failure", original.toList(), provider.sourceBytes().toList())
         } finally {
             dir.deleteRecursively()
@@ -159,7 +213,9 @@ class TimelineExporterPublicationInstrumentedTest {
 
     private class FakeTimelineExportProvider(
         private val testDir: File,
-        private val failOutputAfterBytes: Int?
+        private val failOutputAfterBytes: Int?,
+        private val unknownSourceIdentity: Boolean = false,
+        private val unknownDestinationIdentity: Boolean = false
     ) : ContentProvider() {
         private val sourceFile = File(testDir, "disposable-source.mp4").apply {
             writeBytes(Base64.decode(TEST_H264_MP4_BASE64, Base64.DEFAULT))
@@ -194,6 +250,7 @@ class TimelineExporterPublicationInstrumentedTest {
             val path = uri.path
             if (path == "/source" || path == "/source-alias") {
                 if (mode != "r") throw IOException("Fake source is read-only")
+                if (unknownSourceIdentity) throw IOException("Injected inability to prove source identity")
                 return ParcelFileDescriptor.open(sourceFile, ParcelFileDescriptor.MODE_READ_ONLY)
             }
             if (path != "/destination") throw IOException("Unknown fake document: $uri")
@@ -205,7 +262,9 @@ class TimelineExporterPublicationInstrumentedTest {
 
             if (failOutputAfterBytes == null) {
                 if (!outputFile.exists()) outputFile.createNewFile()
-                return ParcelFileDescriptor.open(outputFile, ParcelFileDescriptor.MODE_READ_WRITE)
+                val descriptor = ParcelFileDescriptor.open(outputFile, ParcelFileDescriptor.MODE_READ_WRITE)
+                if (unknownDestinationIdentity) descriptor.close()
+                return descriptor
             }
 
             // The receiver stores an initial prefix, then reports a provider-side failure to the writer.
