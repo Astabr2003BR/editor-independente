@@ -11,7 +11,7 @@ permissions:
 jobs:
   build-debug:
     name: Build debug APK
-    runs-on: ubuntu-latest
+    runs-on: macos-15-intel
     timeout-minutes: 30
 
     steps:
@@ -46,13 +46,6 @@ jobs:
       - name: Capture emulator preflight status
         if: always()
         run: python3 .github/scripts/collect_emulator_diagnostics.py pre
-
-      - name: Enable hardware acceleration for Android emulator
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          test -r /dev/kvm && test -w /dev/kvm
 
       - name: Run real-media Android tests on emulator
         uses: ReactiveCircus/android-emulator-runner@v2
