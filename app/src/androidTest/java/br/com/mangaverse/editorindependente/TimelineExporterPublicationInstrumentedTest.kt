@@ -46,7 +46,7 @@ class TimelineExporterPublicationInstrumentedTest {
     }
 
     @Test
-    fun midStreamPublicationFailurePreservesSourceButMayLeavePartialDestination() {
+    fun nonSeekableDestinationFailsClosedWithoutChangingSource() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dir = freshTestDir(context, "timeline-publication-failure")
         val provider = FakeTimelineExportProvider(dir, failOutputAfterBytes = 256)
@@ -61,10 +61,67 @@ class TimelineExporterPublicationInstrumentedTest {
                 failure = e
             }
 
-            assertTrue("Expected publication to fail after the fake provider accepted bytes", failure != null)
+            assertTrue("Expected the non-seekable destination to be rejected", failure != null)
             assertTrue("Failure injector did not reach its partial-write point", provider.awaitInjectedFailure())
-            assertTrue("Test did not actually persist a partial remote document", provider.publishedBytes() > 0L)
+            assertEquals("Non-seekable destination must be rejected before any publication", 0L, provider.publishedBytes())
             assertEquals("Source document was truncated or modified by destination failure", original.toList(), provider.sourceBytes().toList())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun rejectsNonEmptyDestinationWithoutOverwritingIt() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dir = freshTestDir(context, "timeline-publication-existing-destination")
+        val provider = FakeTimelineExportProvider(dir, failOutputAfterBytes = null)
+        val existing = byteArrayOf(9, 8, 7, 6)
+        provider.seedDestination(existing)
+        try {
+            val original = provider.sourceBytes()
+            var failure: IOException? = null
+            try {
+                TimelineExporter.export(
+                    provider.resolver(context), listOf(provider.clip()), provider.destinationUri, dir
+                )
+            } catch (error: IOException) {
+                failure = error
+            }
+
+            assertTrue("Expected the non-empty target to be rejected", failure != null)
+            assertEquals(existing.toList(), provider.destinationBytes().toList())
+            assertEquals(original.toList(), provider.sourceBytes().toList())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun partialPublicationIsDeletedAndSourceRemainsUnchanged() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dir = freshTestDir(context, "timeline-publication-cleanup")
+        val provider = FakeTimelineExportProvider(dir, failOutputAfterBytes = null)
+        val render = File(dir, "completed-private-render.mp4").apply { writeBytes(ByteArray(1024) { it.toByte() }) }
+        try {
+            val original = provider.sourceBytes()
+            var failure: IOException? = null
+            try {
+                MediaStoreTrimPublisher.publish(
+                    provider.resolver(context),
+                    listOf(Uri.parse(provider.clip().uri)),
+                    provider.destinationUri,
+                    render
+                ) { _, descriptor ->
+                    FileOutputStream(descriptor.fileDescriptor).use { it.write(byteArrayOf(1, 2, 3, 4)) }
+                    throw IOException("injected write failure after a prefix")
+                }
+            } catch (error: IOException) {
+                failure = error
+            }
+
+            assertTrue("Expected injected partial publication failure", failure != null)
+            assertEquals("Partial destination should be removed after provider confirms deletion", 0L, provider.publishedBytes())
+            assertEquals("Source changed after partial publication failure", original.toList(), provider.sourceBytes().toList())
         } finally {
             dir.deleteRecursively()
         }
@@ -120,6 +177,8 @@ class TimelineExporterPublicationInstrumentedTest {
 
         fun clip() = TimelineClip(Uri.parse("content://$AUTHORITY/source").toString(), "disposable-source.mp4", "video/mp4")
         fun sourceBytes() = sourceFile.readBytes()
+        fun seedDestination(bytes: ByteArray) { outputFile.writeBytes(bytes) }
+        fun destinationBytes() = outputFile.readBytes()
         fun publishedBytes() = outputFile.length()
         fun awaitInjectedFailure() = failureReached.await(5, TimeUnit.SECONDS)
 
@@ -127,8 +186,9 @@ class TimelineExporterPublicationInstrumentedTest {
         override fun getType(uri: Uri) = if (uri.path == "/source" || uri.path == "/source-alias") "video/mp4" else "video/mp4"
         override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
         override fun insert(uri: Uri, values: ContentValues?) = throw UnsupportedOperationException()
-        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = throw UnsupportedOperationException()
-        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = throw UnsupportedOperationException()
+        override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String?>?): Int =
+            if (uri.path == "/destination" && outputFile.exists() && outputFile.delete()) 1 else 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String?>?) = throw UnsupportedOperationException()
 
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
             val path = uri.path
@@ -141,14 +201,11 @@ class TimelineExporterPublicationInstrumentedTest {
                 if (!outputFile.exists()) outputFile.createNewFile()
                 return ParcelFileDescriptor.open(outputFile, ParcelFileDescriptor.MODE_READ_ONLY)
             }
-            if (mode != "w") throw IOException("Unexpected fake destination mode: $mode")
+            if (mode != "rw") throw IOException("Unexpected fake destination mode: $mode")
 
-            outputFile.writeBytes(byteArrayOf())
             if (failOutputAfterBytes == null) {
-                return ParcelFileDescriptor.open(
-                    outputFile,
-                    ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE
-                )
+                if (!outputFile.exists()) outputFile.createNewFile()
+                return ParcelFileDescriptor.open(outputFile, ParcelFileDescriptor.MODE_READ_WRITE)
             }
 
             // The receiver stores an initial prefix, then reports a provider-side failure to the writer.
