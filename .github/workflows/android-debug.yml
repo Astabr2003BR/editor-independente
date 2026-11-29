@@ -61,12 +61,12 @@ jobs:
             gradle --no-daemon --stacktrace :app:connectedDebugAndroidTest
             test_status=$?
             mkdir -p app/build/reports/androidTests
-            if adb logcat -d -b all -v threadtime > app/build/reports/androidTests/instrumentation-logcat.txt 2>&1; then
-              :
-            else
-              printf "\n[Toqi] adb logcat capture failed (exit %s).\n" "$?" >> app/build/reports/androidTests/instrumentation-logcat.txt
+            printf "%s\n" "$test_status" > app/build/reports/androidTests/instrumentation-exit-code.txt
+            python3 .github/scripts/capture_android_test_diagnostics.py --exit-code "$test_status"
+            diagnostics_status=$?
+            if [ "$diagnostics_status" -ne 0 ]; then
+              echo "[Toqi] Diagnostics collector failed with exit $diagnostics_status; preserving Gradle exit $test_status."
             fi
-            printf "connectedDebugAndroidTest exit code: %s\n" "$test_status" > app/build/reports/androidTests/instrumentation-exit-code.txt
             exit "$test_status"
 
       - name: Collect emulator diagnostics after test step
