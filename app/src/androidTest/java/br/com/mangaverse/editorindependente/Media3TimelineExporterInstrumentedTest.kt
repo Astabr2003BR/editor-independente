@@ -18,6 +18,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -103,6 +104,52 @@ class Media3TimelineExporterInstrumentedTest {
         } finally {
             testDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun trimProducesPrivateOutputAndDoesNotModifySource() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val source = File(context.cacheDir, "trim-source-${System.nanoTime()}.mp4").apply {
+            writeBytes(Base64.decode(TEST_H264_MP4_BASE64, Base64.DEFAULT))
+        }
+        val original = source.readBytes()
+        val result = VideoTrimmer.trimToCache(context, context.contentResolver, Uri.fromFile(source), 0L, 900L)
+        try {
+            assertTrue("Trim result must live inside the app-private cache", result.file.canonicalPath.startsWith(context.cacheDir.canonicalPath + File.separator))
+            assertTrue("Trim result should be a complete non-empty file", result.file.isFile && result.file.length() > 0L)
+            assertEquals("Source media bytes changed during trim", original.toList(), source.readBytes().toList())
+            val extractor = MediaExtractor()
+            try {
+                extractor.setDataSource(result.file.absolutePath)
+                assertTrue("Trimmed output must contain a video track", (0 until extractor.trackCount).any {
+                    extractor.getTrackFormat(it).getString("mime")?.startsWith("video/") == true
+                })
+            } finally {
+                extractor.release()
+            }
+        } finally {
+            result.close()
+            source.delete()
+        }
+        assertTrue("Private trim output should be deleted when closed", !result.file.exists())
+    }
+
+    @Test
+    fun trimRejectsMillisecondToMicrosecondOverflowBeforeOpeningSource() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var failure: IOException? = null
+        try {
+            VideoTrimmer.trimToCache(
+                context,
+                context.contentResolver,
+                Uri.parse("content://unavailable.invalid/source"),
+                Long.MAX_VALUE / 2,
+                Long.MAX_VALUE
+            )
+        } catch (error: IOException) {
+            failure = error
+        }
+        assertNotNull("Overflowing time range should fail before opening source", failure)
     }
 
     private fun assertColorDominant(bitmap: Bitmap, red: Boolean) {
