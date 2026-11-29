@@ -43,6 +43,10 @@ jobs:
       - name: Compile instrumented tests before emulator startup
         run: gradle --no-daemon --stacktrace :app:compileDebugAndroidTestKotlin
 
+      - name: Capture emulator preflight status
+        if: always()
+        run: python3 .github/scripts/collect_emulator_diagnostics.py pre
+
       - name: Run real-media Android tests on emulator
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
@@ -65,12 +69,17 @@ jobs:
             printf "connectedDebugAndroidTest exit code: %s\n" "$test_status" > app/build/reports/androidTests/instrumentation-exit-code.txt
             exit "$test_status"
 
-      - name: Upload Android test reports and logcat
+      - name: Collect emulator diagnostics after test step
+        if: always()
+        run: python3 .github/scripts/collect_emulator_diagnostics.py post
+
+      - name: Upload Android test reports and diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-test-diagnostics
           path: |
+            diagnostics/android-emulator/**
             app/build/reports/androidTests/**
             app/build/outputs/androidTest-results/**
             app/build/outputs/connected_android_test_additional_output/**
