@@ -8,11 +8,7 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
-import android.os.ParcelFileDescriptor
-import android.system.Os
-import android.provider.DocumentsContract
 import java.io.File
-import java.io.FileInputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 
@@ -33,7 +29,11 @@ internal object TimelineExporter {
     /** Writes a complete private MP4 first; the SAF URI is opened only after successful muxing. */
     fun export(resolver: ContentResolver, clips: List<TimelineClip>, destination: Uri, cacheDir: File): Result {
         val sources = inspectSources(resolver, clips)
-        rejectDestinationCollision(resolver, sources, destination)
+        MediaStoreTrimPublisher.verifyFreshDestination(
+            resolver,
+            sources.map { Uri.parse(it.clip.uri) },
+            destination
+        )
         val temp = try { File.createTempFile("verse-sequence-", ".mp4", cacheDir) }
         catch (e: Exception) { throw IOException("Não foi possível preparar o arquivo temporário privado.", e) }
         var muxer: MediaMuxer? = null
@@ -100,20 +100,13 @@ internal object TimelineExporter {
             output.release()
             muxer = null
 
-            // SAF CREATE_DOCUMENT creates a new document; reject source aliases and non-empty targets too.
-            rejectDestinationCollision(resolver, sources, destination)
-            resolver.openFileDescriptor(destination, "r")?.use { descriptor ->
-                if (descriptor.statSize > 0L) throw IOException("O destino não está vazio; escolha um novo arquivo para não sobrescrevê-lo.")
-            }
-            val outDescriptor = resolver.openFileDescriptor(destination, "w")
-                ?: throw IOException("Não foi possível abrir o destino para gravação.")
-            FileInputStream(temp).use { input ->
-                ParcelFileDescriptor.AutoCloseOutputStream(outDescriptor).use { outputStream ->
-                    input.copyTo(outputStream)
-                    outputStream.flush()
-                }
-            }
-            return Result(sources.size, videoSamples, audioSamples, temp.length())
+            val outputBytes = MediaStoreTrimPublisher.publish(
+                resolver,
+                sources.map { Uri.parse(it.clip.uri) },
+                destination,
+                temp
+            )
+            return Result(sources.size, videoSamples, audioSamples, outputBytes)
         } catch (e: IOException) {
             throw e
         } catch (e: Exception) {
@@ -201,25 +194,6 @@ internal object TimelineExporter {
         }
         return values
     }
-
-    private fun rejectDestinationCollision(resolver: ContentResolver, sources: List<Source>, destination: Uri) {
-        for (source in sources) {
-            val input = Uri.parse(source.clip.uri)
-            if (input == destination) throw IOException("O destino é um dos vídeos de origem. Escolha um arquivo novo.")
-            if (!input.authority.isNullOrBlank() && input.authority == destination.authority) {
-                val inputId = runCatching { DocumentsContract.getDocumentId(input) }.getOrNull()
-                val outputId = runCatching { DocumentsContract.getDocumentId(destination) }.getOrNull()
-                if (inputId != null && inputId == outputId) throw IOException("O destino aponta para um original; escolha um arquivo novo.")
-            }
-            val a = descriptorStat(resolver, input)
-            val b = descriptorStat(resolver, destination)
-            if (a != null && a == b) throw IOException("O destino aponta para um original; escolha um arquivo novo.")
-        }
-    }
-
-    private fun descriptorStat(resolver: ContentResolver, uri: Uri): Pair<Long, Long>? = try {
-        resolver.openFileDescriptor(uri, "r")?.use { val stat = Os.fstat(it.fileDescriptor); stat.st_dev to stat.st_ino }
-    } catch (_: Exception) { null }
 
     private fun readSample(extractor: MediaExtractor, initial: ByteBuffer): Pair<ByteBuffer, Int> {
         var buffer = initial
