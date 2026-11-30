@@ -93,8 +93,14 @@ internal object MediaStoreTrimPublisher {
         destination: Uri,
         openDestination: ParcelFileDescriptor? = null
     ) {
-        val destinationStat = openDestination?.let { stat(it) } ?: descriptorStat(resolver, destination)
-            ?: throw IOException("Não foi possível provar a identidade do destino; publicação SAF bloqueada por segurança.")
+        val destinationStat = if (openDestination != null) {
+            try { stat(openDestination) } catch (error: Exception) {
+                throw IOException("Não foi possível provar a identidade do destino; publicação SAF bloqueada por segurança.", error)
+            }
+        } else {
+            descriptorStat(resolver, destination)
+                ?: throw IOException("Não foi possível provar a identidade do destino; publicação SAF bloqueada por segurança.")
+        }
         for (source in sources) {
             if (source == destination) throw IOException("O destino é uma mídia de origem. Escolha um arquivo novo.")
             if (!source.authority.isNullOrBlank() && source.authority == destination.authority) {
