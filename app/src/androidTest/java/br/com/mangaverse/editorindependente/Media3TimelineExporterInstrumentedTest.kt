@@ -56,6 +56,7 @@ class Media3TimelineExporterInstrumentedTest {
             val completed = CountDownLatch(1)
             var exportedClips = -1
             var failure: String? = null
+            var diagnostic: String? = null
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 Media3TimelineExporter.export(
                     context,
@@ -64,11 +65,12 @@ class Media3TimelineExporterInstrumentedTest {
                     Uri.fromFile(destination),
                     testDir,
                     onFinished = { result -> exportedClips = result.clips; completed.countDown() },
-                    onFailure = { message -> failure = message; completed.countDown() }
+                    onFailure = { message -> failure = message; completed.countDown() },
+                    onDiagnosticForTest = { error -> diagnostic = error.stackTraceToString() }
                 )
             }
             assertTrue("Transformer callback timed out", completed.await(90, TimeUnit.SECONDS))
-            assertTrue("Export failed: $failure", failure == null)
+            assertTrue("Export failed: $failure\n$diagnostic", failure == null)
             assertEquals(2, exportedClips)
             assertTrue("MP4 output is empty", destination.length() > 0L)
 
