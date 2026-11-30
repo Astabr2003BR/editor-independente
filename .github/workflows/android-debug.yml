@@ -62,10 +62,14 @@ jobs:
             printf "%s\n" "$test_status" > app/build/reports/androidTests/instrumentation-exit-code.txt
             python3 .github/scripts/capture_android_test_diagnostics.py --exit-code "$test_status"
             diagnostics_status=$?
-            if [ "$diagnostics_status" -ne 0 ]; then
-              echo "[Toqi] Diagnostics collector failed with exit $diagnostics_status; preserving Gradle exit $test_status."
+            if [ "$test_status" -ne 0 ]; then
+              exit "$test_status"
             fi
-            exit "$test_status"
+            if [ "$diagnostics_status" -ne 0 ]; then
+              echo "[Toqi] Android diagnostics invalid; refusing to publish the APK."
+              exit "$diagnostics_status"
+            fi
+            exit 0
 
       - name: Collect emulator diagnostics after test step
         if: always()
