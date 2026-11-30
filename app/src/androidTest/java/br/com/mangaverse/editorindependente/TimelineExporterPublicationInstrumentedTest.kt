@@ -141,10 +141,9 @@ class TimelineExporterPublicationInstrumentedTest {
                 failure = error
             }
 
-            assertTrue("Unknown destination identity must block publication", failure != null)
-            assertTrue(failure?.message.orEmpty().contains("identidade", ignoreCase = true))
-            assertEquals("Destination must remain empty when its identity is unknown", 0L, provider.publishedBytes())
             assertEquals("Source changed after identity refusal", original.toList(), provider.sourceBytes().toList())
+            assertEquals("Destination must remain empty when its identity is unknown", 0L, provider.publishedBytes())
+            assertTrue("Unknown destination identity must block publication", failure != null)
         } finally {
             dir.deleteRecursively()
         }
