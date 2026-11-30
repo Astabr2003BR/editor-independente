@@ -61,7 +61,8 @@ internal object Media3TimelineExporter {
         destination: Uri,
         cacheDir: File,
         onFinished: (Result) -> Unit,
-        onFailure: (String) -> Unit
+        onFailure: (String) -> Unit,
+        onDiagnosticForTest: ((ExportException) -> Unit)? = null
     ) {
         if (prepared.clips.isEmpty()) throw IOException("A timeline está vazia.")
         MediaStoreTrimPublisher.verifyFreshDestination(
@@ -145,14 +146,10 @@ internal object Media3TimelineExporter {
                     ) {
                         if (!completedOnce.compareAndSet(false, true)) return
                         temp.delete()
-                        val detail = exportException.message?.takeIf { it.isNotBlank() }
-                        onFailure(
-                            if (detail == null) {
-                                "O Android não conseguiu decodificar ou codificar uma das mídias. Confira o arquivo e os codecs disponíveis neste aparelho."
-                            } else {
-                                "Falha de decodificação/codec na exportação: $detail"
-                            }
-                        )
+                        // Only instrumented tests opt in to exception details. The production UI
+                        // must not expose media paths or assume a muxer error is a codec error.
+                        try { onDiagnosticForTest?.invoke(exportException) } catch (_: Exception) { }
+                        onFailure("O Android não conseguiu concluir a exportação; o arquivo final não foi publicado.")
                     }
                 })
                 .build()
