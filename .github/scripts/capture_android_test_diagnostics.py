@@ -28,7 +28,7 @@ def main():
    for tc in root.iter("testcase"):
     for tag in ("failure","error"):
      n=tc.find(tag)
-     if n is not None: lines.append(f"{tag}: {tc.attrib.get(classname,)}.{tc.attrib.get(name,)}: {n.attrib.get(message,)} {n.text or }")
+     if n is not None: lines.append(f"{tag}: {tc.attrib.get('classname', '')}.{tc.attrib.get('name', '')}: {n.attrib.get('message', '')} {n.text or ''}")
   except Exception as e: lines.append(f"XML parse error {f.name}: {type(e).__name__}: {e}")
  lines.insert(1,"totals "+" ".join(f"{k}={v}" for k,v in totals.items()))
  lines.insert(2,"xml_paths="+(", ".join(map(str,files)) if files else "none found"))
